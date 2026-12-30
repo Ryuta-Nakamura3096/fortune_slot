@@ -1,18 +1,17 @@
-// 2D gravity-physics rotating drum lotteries (no pre-determined snapping!):
-// - Station Challenge: unified 6-pocket Trinity Pizza drum (what you land in IS what you win!)
-// - Crimson JPC: 4-color 3-ball race drum
-// - Aqua JPC: 1st Multiplier drum (x1/x2/x3) -> 2nd 12-pocket Big Wheel drum
-// - Fortune JPC: 3x3 Bingo (grade roll) + 8-pocket number drum (4 balls)
-// Player agency:
-// - Hold Space / Launch button to charge launch power (15% <-> 100%) with ballistic preview arc
-// - Press Left / Right (A / D) mid-drop for Air Nudge (3 charges per ball)
+// Chaotic 2D gravity-physics rotating drum lotteries (anti-sniping edition!):
+// - No ballistic preview line, launch velocity/angle jitter, upper inner deflector vane
+// - Randomized drum motor speed (1.65-2.75 rad/s), random direction (CW/CCW), sinusoidal wobble
+// - Central counter-rotating 4-blade windmill spinner + 3 active pop bumpers + JP guard pins
+// - Early-lock forbidden (< 1.65s or < 2 obstacle hits) & rim lip-outs
+// - Single inner-arena-only CHANCE SHAKE (MAX_NUDGES = 1) with random scatter
 
-const GRAVITY = 540;
-const SUBSTEPS = 4;
-const MAX_NUDGES = 3;
+const GRAVITY = 560;
+const SUBSTEPS = 5;
+const MAX_NUDGES = 1;
 const LOCK_DURATION = 0.42;
 const PEG_RADIUS = 3.5;
-const DIVIDER_THICKNESS = 2.5;
+const BUMPER_RADIUS = 13;
+const DIVIDER_THICKNESS = 2.6;
 const DEFAULT_GROW_COLORS = ['crimson', 'aqua', 'fortune'];
 
 const COLOR_MAP = {
@@ -23,11 +22,11 @@ const COLOR_MAP = {
 };
 
 const DRUM_CONFIGS = {
-  station: { cx: 340, cy: 268, outerR: 166, hubR: 24, divInnerR: 108, ballR: 13, omega: 0.58, innerPegs: 5, innerPegR: 56, outerPegs: 7, outerPegR: 84 },
-  crimson: { cx: 242, cy: 268, outerR: 152, hubR: 22, divInnerR: 96, ballR: 12, omega: 0.88, innerPegs: 5, innerPegR: 50, outerPegs: 7, outerPegR: 76 },
-  aquaMult: { cx: 340, cy: 268, outerR: 162, hubR: 24, divInnerR: 104, ballR: 11.5, omega: 0.68, innerPegs: 5, innerPegR: 54, outerPegs: 7, outerPegR: 80 },
-  aquaWheel: { cx: 340, cy: 268, outerR: 168, hubR: 24, divInnerR: 114, ballR: 9.5, omega: 0.52, innerPegs: 5, innerPegR: 56, outerPegs: 8, outerPegR: 86 },
-  fortune: { cx: 234, cy: 268, outerR: 144, hubR: 22, divInnerR: 92, ballR: 10.5, omega: 0.62, innerPegs: 5, innerPegR: 48, outerPegs: 6, outerPegR: 72 },
+  station: { cx: 340, cy: 268, outerR: 166, hubR: 17, bladeLen: 44, divInnerR: 112, ballR: 12.5, idleOmega: 0.56, innerPegs: 5, innerPegR: 60, outerPegs: 8, outerPegR: 88, bumperR: 72 },
+  crimson: { cx: 242, cy: 268, outerR: 152, hubR: 16, bladeLen: 38, divInnerR: 100, ballR: 11.5, idleOmega: 0.85, innerPegs: 4, innerPegR: 54, outerPegs: 7, outerPegR: 79, bumperR: 65 },
+  aquaMult: { cx: 340, cy: 268, outerR: 162, hubR: 17, bladeLen: 42, divInnerR: 108, ballR: 11, idleOmega: 0.65, innerPegs: 5, innerPegR: 58, outerPegs: 7, outerPegR: 84, bumperR: 70 },
+  aquaWheel: { cx: 340, cy: 268, outerR: 168, hubR: 17, bladeLen: 44, divInnerR: 118, ballR: 9.2, idleOmega: 0.52, innerPegs: 5, innerPegR: 60, outerPegs: 8, outerPegR: 90, bumperR: 74 },
+  fortune: { cx: 234, cy: 268, outerR: 144, hubR: 15, bladeLen: 36, divInnerR: 96, ballR: 10, idleOmega: 0.62, innerPegs: 4, innerPegR: 50, outerPegs: 6, outerPegR: 74, bumperR: 62 },
 };
 
 export function createInitialPizza() {
@@ -57,34 +56,53 @@ function normalizePizzaSlice(slice, index) {
   };
 }
 
-function buildPegs(cfg) {
+function buildObstacles(cfg) {
   const pegs = [];
   for (let i = 0; i < cfg.innerPegs; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI * 2) / cfg.innerPegs;
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / cfg.innerPegs + 0.12;
     pegs.push({ x: Math.cos(a) * cfg.innerPegR, y: Math.sin(a) * cfg.innerPegR, r: PEG_RADIUS });
   }
   for (let i = 0; i < cfg.outerPegs; i++) {
     const a = -Math.PI / 2 + ((i + 0.5) * Math.PI * 2) / cfg.outerPegs;
     pegs.push({ x: Math.cos(a) * cfg.outerPegR, y: Math.sin(a) * cfg.outerPegR, r: PEG_RADIUS });
   }
-  return pegs;
+  // 3 active pop bumpers evenly spaced inside the peg arena
+  const bumpers = [];
+  for (let i = 0; i < 3; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / 3 + Math.PI / 3;
+    bumpers.push({ x: Math.cos(a) * cfg.bumperR, y: Math.sin(a) * cfg.bumperR, r: BUMPER_RADIUS, flash: 0 });
+  }
+  // Fixed upper inner deflector vane that forces launched balls downward into the chaos arena
+  const deflector = {
+    x0: Math.cos(-Math.PI * 0.36) * (cfg.outerR - 6),
+    y0: Math.sin(-Math.PI * 0.36) * (cfg.outerR - 6),
+    x1: Math.cos(-Math.PI * 0.25) * (cfg.divInnerR - 14),
+    y1: Math.sin(-Math.PI * 0.25) * (cfg.divInnerR - 14),
+    r: 3.5,
+  };
+  return { pegs, bumpers, deflector };
 }
 
-function getLaunchState(cfg, power) {
+function getLaunchState(cfg, power, addJitter = false) {
   const clamped = Math.max(0.15, Math.min(1, power));
-  const launchAngle = -Math.PI / 2 - 0.18;
-  const r = cfg.outerR - cfg.ballR - 4;
-  const x = Math.cos(launchAngle) * r;
-  const y = Math.sin(launchAngle) * r;
-  // Tangent direction pointing clockwise (right & slightly downward along the upper rim)
-  const tx = -Math.sin(launchAngle);
-  const ty = Math.cos(launchAngle);
-  const speed = 290 + clamped * 430;
+  // Spawn clearly INSIDE the chaos arena (well inside divInnerR!) so balls can NEVER
+  // start trapped inside an outer pocket compartment!
+  let launchAngle = -Math.PI / 2 - 0.28;
+  const r = cfg.divInnerR - cfg.ballR - 12;
+  let speed = 220 + clamped * 300;
+  let dirAngle = Math.PI * 0.5 + 0.42; // downward-right toward spinner & pop bumpers
+
+  if (addJitter) {
+    launchAngle += (Math.random() - 0.5) * 0.72; // random top entry slot
+    speed *= 0.8 + Math.random() * 0.4; // ±20% mechanical speed jitter
+    dirAngle += (Math.random() - 0.5) * 0.95; // ±27° chaotic entry angle
+  }
+
   return {
-    x,
-    y,
-    vx: tx * speed,
-    vy: ty * speed + 24,
+    x: Math.cos(launchAngle) * r,
+    y: Math.sin(launchAngle) * r,
+    vx: Math.cos(dirAngle) * speed,
+    vy: Math.sin(dirAngle) * speed,
     speed,
     power: clamped,
   };
@@ -93,6 +111,14 @@ function getLaunchState(cfg, power) {
 function normalizeAngle(a) {
   const tau = Math.PI * 2;
   return ((a % tau) + tau) % tau;
+}
+
+function closestPointOnSegment(px, py, x0, y0, x1, y1) {
+  const sx = x1 - x0;
+  const sy = y1 - y0;
+  const lenSq = sx * sx + sy * sy;
+  const t = lenSq > 0.0001 ? Math.max(0, Math.min(1, ((px - x0) * sx + (py - y0) * sy) / lenSq)) : 0;
+  return { x: x0 + sx * t, y: y0 + sy * t, t };
 }
 
 export class LotteryController {
@@ -105,7 +131,11 @@ export class LotteryController {
 
     this.state = null;
     this.wheelAngle = 0;
-    this.effects = []; // transient wind/spark particles in canvas coordinates
+    this.spinnerAngle = 0;
+    this.motorOmega = 0.6;
+    this.motorDir = 1;
+    this.motorPhase = 0;
+    this.effects = [];
   }
 
   isActive() {
@@ -125,7 +155,11 @@ export class LotteryController {
   }
 
   canNudge() {
-    return this.state !== null && this.state.phase === 'ball_active' && this.state.nudgesLeft > 0;
+    const s = this.state;
+    if (!s || s.phase !== 'ball_active' || s.nudgesLeft <= 0 || !s.ball) return false;
+    const cfg = this._getDrumConfig(s);
+    const curR = Math.hypot(s.ball.x, s.ball.y);
+    return curR < cfg.divInnerR - 6 && s.ball.lockTimer === 0;
   }
 
   getNudgesLeft() {
@@ -187,13 +221,29 @@ export class LotteryController {
     return s.pockets.length;
   }
 
+  _isHighValuePocket(s, idx) {
+    if (s.type === 'station') return this.pizza[idx]?.kind === 'jpc';
+    if (s.type === 'crimson') return s.pockets[idx]?.reward === 'jp';
+    if (s.type === 'aqua') {
+      return s.stage === 'mult' ? s.multPockets[idx] === 3 : s.wheelPockets[idx]?.kind === 'jp';
+    }
+    return s.pockets[idx] === 'WILD';
+  }
+
+  _rollRandomMotor() {
+    this.motorDir = Math.random() < 0.5 ? 1 : -1;
+    this.motorOmega = 1.65 + Math.random() * 1.1; // 1.65 - 2.75 rad/s
+    this.motorPhase = Math.random() * Math.PI * 2;
+  }
+
   startStationChallenge() {
     if (this.state) return;
+    const obs = buildObstacles(DRUM_CONFIGS.station);
     this.state = {
       type: 'station',
       phase: 'wait_launch',
       ball: null,
-      chargePower: 0.62,
+      chargePower: 0.55,
       chargeDir: 1,
       chargeTick: 0,
       nudgesLeft: MAX_NUDGES,
@@ -202,9 +252,10 @@ export class LotteryController {
       nextAction: null,
       bannerText: '',
       lockedIndex: -1,
-      pegs: buildPegs(DRUM_CONFIGS.station),
+      ...obs,
     };
     this.wheelAngle = this.pizzaAngle;
+    this._rollRandomMotor();
     this.callbacks.onCutin?.('🔮 STATION CHALLENGE!!', 1200);
     this._syncPrompt();
   }
@@ -212,6 +263,8 @@ export class LotteryController {
   _enterJackpotChance(color) {
     this._resetExtraSlicesOfColor(color);
     this.audio.playJpcEnter?.();
+    this._rollRandomMotor();
+
     if (color === 'crimson') {
       this.callbacks.onCutin?.('🔥 CRIMSON JP CHANCE!!', 1500);
       this.state = {
@@ -225,7 +278,7 @@ export class LotteryController {
           { key: 'blue', label: '75+🔮', color: '#13b6f0', reward: 75, orb: true },
         ],
         ball: null,
-        chargePower: 0.62,
+        chargePower: 0.55,
         chargeDir: 1,
         chargeTick: 0,
         nudgesLeft: MAX_NUDGES,
@@ -235,7 +288,7 @@ export class LotteryController {
         autoWait: 0,
         reachPulse: 0,
         lockedIndex: -1,
-        pegs: buildPegs(DRUM_CONFIGS.crimson),
+        ...buildObstacles(DRUM_CONFIGS.crimson),
       };
     } else if (color === 'aqua') {
       this.callbacks.onCutin?.('💧 AQUA JP CHANCE!!', 1500);
@@ -260,7 +313,7 @@ export class LotteryController {
           { kind: 'orb', val: 50, color: '#3b3f8c' },
         ],
         ball: null,
-        chargePower: 0.62,
+        chargePower: 0.55,
         chargeDir: 1,
         chargeTick: 0,
         nudgesLeft: MAX_NUDGES,
@@ -268,7 +321,7 @@ export class LotteryController {
         nextAction: null,
         autoWait: 0,
         lockedIndex: -1,
-        pegs: buildPegs(DRUM_CONFIGS.aquaMult),
+        ...buildObstacles(DRUM_CONFIGS.aquaMult),
       };
     } else {
       this.callbacks.onCutin?.('🌟 FORTUNE JP CHANCE!!', 1500);
@@ -294,7 +347,7 @@ export class LotteryController {
         lastHit: null,
         pockets: [1, 2, 3, 4, 6, 7, 8, 'WILD'],
         ball: null,
-        chargePower: 0.62,
+        chargePower: 0.55,
         chargeDir: 1,
         chargeTick: 0,
         nudgesLeft: MAX_NUDGES,
@@ -302,7 +355,7 @@ export class LotteryController {
         nextAction: null,
         autoWait: 0,
         lockedIndex: -1,
-        pegs: buildPegs(DRUM_CONFIGS.fortune),
+        ...buildObstacles(DRUM_CONFIGS.fortune),
       };
     }
     this._syncPrompt();
@@ -318,56 +371,23 @@ export class LotteryController {
     let title = '';
     let sub = '';
     const showLaunch = s.phase === 'wait_launch' || s.phase === 'charging';
+    const canShake = this.canNudge();
 
-    if (s.type === 'station') {
-      title = '🔮 STATION CHALLENGE（2D重力ドラム）';
-      if (s.phase === 'charging') {
-        sub = `パワー ${Math.round(s.chargePower * 100)}% — 離して発射！`;
-      } else if (s.phase === 'wait_launch') {
-        sub = 'Space 長押しでパワー調整 → 離して発射！';
-      } else if (s.phase === 'ball_active') {
-        sub = `← / → で空中ナッジ（残${s.nudgesLeft}）`;
-      } else {
-        sub = s.bannerText || 'ポケット確定！';
-      }
-    } else if (s.type === 'crimson') {
-      const isReach = s.counts.red === 2;
-      title = isReach ? '🔥 CRIMSON JP REACH!!' : '🔥 CRIMSON JP CHANCE';
-      if (s.phase === 'charging') {
-        sub = `パワー ${Math.round(s.chargePower * 100)}% — 離して発射！`;
-      } else if (s.phase === 'wait_launch') {
-        sub = `Space 長押し発射！（球数: ${s.ballsFired}）`;
-      } else if (s.phase === 'ball_active') {
-        sub = `← / → で空中ナッジ（残${s.nudgesLeft}）`;
-      } else {
-        sub = s.bannerText || 'ポケット確定！';
-      }
-    } else if (s.type === 'aqua') {
-      if (s.stage === 'mult') {
-        title = '💧 AQUA JPC — 1st 倍率ドラム';
-      } else {
-        title = `💧 AQUA JPC — 2nd 大型ドラム (×${s.mult})`;
-      }
-      if (s.phase === 'charging') {
-        sub = `パワー ${Math.round(s.chargePower * 100)}% — 離して発射！`;
-      } else if (s.phase === 'wait_launch') {
-        sub = s.stage === 'mult' ? 'Space 長押し発射！（×1 / ×2 / ×3）' : 'Space 長押し発射！（12穴ドラム）';
-      } else if (s.phase === 'ball_active') {
-        sub = `← / → で空中ナッジ（残${s.nudgesLeft}）`;
-      } else {
-        sub = s.bannerText || 'ポケット確定！';
-      }
-    } else if (s.type === 'fortune') {
-      title = `🌟 FORTUNE JPC (${s.grade})`;
-      if (s.phase === 'charging') {
-        sub = `パワー ${Math.round(s.chargePower * 100)}% — 離して発射！`;
-      } else if (s.phase === 'wait_launch') {
-        sub = `残り ${s.ballsLeft} 球 — Space 長押し発射！`;
-      } else if (s.phase === 'ball_active') {
-        sub = `← / → で空中ナッジ（残${s.nudgesLeft}）`;
-      } else {
-        sub = s.lastHit || 'ビンゴナンバー抽選中...';
-      }
+    if (s.type === 'station') title = '🔮 STATION CHALLENGE（2D重力ドラム）';
+    else if (s.type === 'crimson') title = s.counts.red === 2 ? '🔥 CRIMSON JP REACH!!' : '🔥 CRIMSON JP CHANCE';
+    else if (s.type === 'aqua') title = s.stage === 'mult' ? '💧 AQUA JPC — 1st 倍率ドラム' : `💧 AQUA JPC — 2nd 大型ドラム (×${s.mult})`;
+    else title = `🌟 FORTUNE JPC (${s.grade})`;
+
+    if (s.phase === 'charging') {
+      sub = `パワー ${Math.round(s.chargePower * 100)}% — 離して発射！`;
+    } else if (s.phase === 'wait_launch') {
+      if (s.type === 'crimson') sub = `Space 長押し発射！（球数: ${s.ballsFired}）`;
+      else if (s.type === 'fortune') sub = `残り ${s.ballsLeft} 球 — Space 長押し発射！`;
+      else sub = 'Space 長押しでパワー調整 → 離して発射！';
+    } else if (s.phase === 'ball_active') {
+      sub = canShake ? `← / → で内側チャンス揺らし（残${s.nudgesLeft}）` : '運命の抽選中...';
+    } else {
+      sub = s.type === 'fortune' ? s.lastHit || 'ビンゴナンバー抽選中...' : s.bannerText || 'ポケット確定！';
     }
 
     this.callbacks.onPrompt?.({
@@ -376,7 +396,7 @@ export class LotteryController {
       showLaunch,
       charging: s.phase === 'charging',
       power: s.chargePower,
-      canNudge: this.canNudge(),
+      canNudge: canShake,
       nudgesLeft: s.nudgesLeft,
     });
   }
@@ -403,8 +423,9 @@ export class LotteryController {
     if (!this.canLaunchBall()) return false;
     const s = this.state;
     const cfg = this._getDrumConfig(s);
-    const power = powerOverride !== null ? powerOverride : Math.max(0.28, s.chargePower || 0.65);
-    const launch = getLaunchState(cfg, power);
+    const power = powerOverride !== null ? powerOverride : Math.max(0.28, s.chargePower || 0.6);
+    const launch = getLaunchState(cfg, power, true); // real mechanical jitter!
+    this._rollRandomMotor();
 
     this.audio.playLaunch?.();
     s.phase = 'ball_active';
@@ -420,6 +441,7 @@ export class LotteryController {
       spinAngle: 0,
       trail: [],
       elapsed: 0,
+      obstacleHits: 0,
       lockTimer: 0,
       lockPocket: -1,
       cupDwell: 0,
@@ -430,13 +452,12 @@ export class LotteryController {
       lastPower: launch.power,
     };
 
-    // Launch puff
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
       this.effects.push({
         x: cfg.cx + launch.x,
         y: cfg.cy + launch.y,
-        vx: -launch.vx * (0.1 + Math.random() * 0.14) + (Math.random() - 0.5) * 60,
-        vy: -launch.vy * (0.1 + Math.random() * 0.14) + (Math.random() - 0.5) * 60,
+        vx: -launch.vx * (0.08 + Math.random() * 0.14) + (Math.random() - 0.5) * 70,
+        vy: -launch.vy * (0.08 + Math.random() * 0.14) + (Math.random() - 0.5) * 70,
         life: 0.28 + Math.random() * 0.15,
         maxLife: 0.43,
         r: 2.5 + Math.random() * 2.5,
@@ -455,25 +476,25 @@ export class LotteryController {
     const b = s.ball;
     const d = dir < 0 ? -1 : 1;
 
+    // Single inner-arena "chance shake" with random scatter so outcome remains unpredictable
     s.nudgesLeft -= 1;
-    b.vx += d * 155;
-    b.vy -= 42;
-    b.lockTimer = 0;
-    b.cupDwell = 0;
-    s.lockedIndex = -1;
+    const scatter = (Math.random() - 0.5) * 0.65;
+    const baseAng = (d > 0 ? 0 : Math.PI) + scatter;
+    const strength = 115 + Math.random() * 45;
+    b.vx += Math.cos(baseAng) * strength;
+    b.vy += Math.sin(baseAng) * strength - 32;
     this.audio.playNudge?.();
 
-    // Wind burst particles opposite to impulse direction
     const bx = cfg.cx + b.x;
     const by = cfg.cy + b.y;
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       this.effects.push({
-        x: bx - d * (8 + Math.random() * 14),
-        y: by + (Math.random() - 0.5) * 18,
-        vx: d * (120 + Math.random() * 110),
-        vy: -20 + (Math.random() - 0.5) * 70,
-        life: 0.25 + Math.random() * 0.16,
-        maxLife: 0.41,
+        x: bx - d * (6 + Math.random() * 14),
+        y: by + (Math.random() - 0.5) * 20,
+        vx: d * (110 + Math.random() * 120),
+        vy: -30 + (Math.random() - 0.5) * 90,
+        life: 0.25 + Math.random() * 0.18,
+        maxLife: 0.43,
         r: 2 + Math.random() * 3,
         color: '#7ef0ff',
       });
@@ -489,31 +510,42 @@ export class LotteryController {
     const b = s.ball;
     const n = this._getPocketCount(s);
     const step = (Math.PI * 2) / n;
-    const omega = cfg.omega;
     const subDt = dt / SUBSTEPS;
 
     b.elapsed += dt;
     b.bounceSfxCooldown = Math.max(0, b.bounceSfxCooldown - dt);
     b.pegSfxCooldown = Math.max(0, b.pegSfxCooldown - dt);
 
-    // Track trail in local coordinates
     b.trail.push({ x: b.x, y: b.y });
     if (b.trail.length > 10) b.trail.shift();
 
+    for (const bp of s.bumpers) {
+      if (bp.flash > 0) bp.flash = Math.max(0, bp.flash - dt * 4.5);
+    }
+
+    const canLockNow = b.elapsed >= 1.65 && b.obstacleHits >= 2;
+    const prevCanNudge = this.canNudge();
+
     for (let k = 0; k < SUBSTEPS; k++) {
+      // Dynamic motor speed that smoothly slows down after 3.4s so balls settle cleanly in pockets
+      const wobble = Math.sin(b.elapsed * 2.1 + this.motorPhase) * 0.25;
+      const slowFactor = b.elapsed > 3.4 ? Math.max(0.28, 1 - (b.elapsed - 3.4) * 0.18) : 1;
+      const omega = this.motorDir * Math.max(0.45, (this.motorOmega + wobble) * slowFactor);
+      const spinnerOmega = -this.motorDir * 2.6 * slowFactor; // counter-rotating windmill spinner!
+
       this.wheelAngle += omega * subDt;
+      this.spinnerAngle += spinnerOmega * subDt;
       if (s.type === 'station') this.pizzaAngle = this.wheelAngle;
 
-      // Progressive damping only inside the outer pocket zone (never freeze balls on pegs!)
+      // Progressive damping only inside outer pocket zone (never freeze balls on pegs!)
       const preR = Math.hypot(b.x, b.y);
-      let airDrag = 0.14;
-      if (preR >= cfg.divInnerR) {
-        if (b.elapsed > 3.2) airDrag = 0.65;
-        if (b.elapsed > 4.6) airDrag = 1.5;
-        if (b.elapsed > 6.0) airDrag = 2.6;
-      } else if (b.elapsed > 5.0 && Math.hypot(b.vx, b.vy) < 55) {
-        // Gentle roll-off assist if almost stationary inside the peg arena
-        b.vx += (b.x >= 0 ? 1 : -1) * 90 * subDt;
+      let airDrag = 0.11;
+      if (preR >= cfg.divInnerR && canLockNow) {
+        if (b.elapsed > 3.6) airDrag = 0.65;
+        if (b.elapsed > 5.0) airDrag = 1.55;
+        if (b.elapsed > 6.6) airDrag = 2.6;
+      } else if (preR < cfg.divInnerR && b.elapsed > 4.8 && Math.hypot(b.vx, b.vy) < 70) {
+        b.vx += (b.x >= 0 ? 1 : -1) * 115 * subDt;
       }
 
       b.vy += GRAVITY * subDt;
@@ -523,18 +555,43 @@ export class LotteryController {
       b.x += b.vx * subDt;
       b.y += b.vy * subDt;
 
-      // Visual 2D ball spin
       const speedNow = Math.hypot(b.vx, b.vy);
       b.spinAngle += ((b.vx >= 0 ? 1 : -1) * speedNow * subDt) / Math.max(8, b.r);
 
-      // 1. Center crown bumper collision
+      // 1. Upper inner deflector vane (prevents straight outer-rim gliding!)
+      {
+        const def = s.deflector;
+        const cp = closestPointOnSegment(b.x, b.y, def.x0, def.y0, def.x1, def.y1);
+        const dx = b.x - cp.x;
+        const dy = b.y - cp.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = b.r + def.r;
+        if (dist < minDist) {
+          const nx = dist > 0.0001 ? dx / dist : -0.7;
+          const ny = dist > 0.0001 ? dy / dist : 0.7;
+          b.x = cp.x + nx * minDist;
+          b.y = cp.y + ny * minDist;
+          const vn = b.vx * nx + b.vy * ny;
+          if (vn < 0) {
+            b.vx -= 1.68 * vn * nx;
+            b.vy -= 1.68 * vn * ny;
+            b.obstacleHits += 1;
+            if (b.bounceSfxCooldown <= 0) {
+              b.bounceSfxCooldown = 0.08;
+              this.audio.playBounce?.();
+            }
+          }
+        }
+      }
+
+      // 2. Central hub + counter-rotating 4-blade windmill spinner!
       const hubDist = Math.hypot(b.x, b.y);
       const minHub = cfg.hubR + b.r;
       if (hubDist < minHub) {
         let nx = hubDist > 0.0001 ? b.x / hubDist : Math.random() < 0.5 ? -1 : 1;
         let ny = hubDist > 0.0001 ? b.y / hubDist : -0.2;
-        if (Math.abs(nx) < 0.08 && ny < -0.5) {
-          nx = (Math.random() < 0.5 ? -1 : 1) * 0.22;
+        if (Math.abs(nx) < 0.14 && ny < -0.4) {
+          nx = (Math.random() < 0.5 ? -1 : 1) * 0.32;
           const len = Math.hypot(nx, ny);
           nx /= len;
           ny /= len;
@@ -543,21 +600,90 @@ export class LotteryController {
         b.y = ny * minHub;
         const vn = b.vx * nx + b.vy * ny;
         if (vn < 0) {
-          const e = b.elapsed > 5.5 ? 0.3 : 0.62;
-          b.vx -= (1 + e) * vn * nx;
-          b.vy -= (1 + e) * vn * ny;
-          if (ny < -0.35 && Math.hypot(b.vx, b.vy) < 48) {
-            const side = nx >= 0 ? 1 : -1;
-            b.vx += side * 62;
-          }
-          if (Math.abs(vn) > 65 && b.pegSfxCooldown <= 0) {
+          b.vx -= 1.72 * vn * nx;
+          b.vy -= 1.72 * vn * ny;
+          b.obstacleHits += 1;
+          if (b.pegSfxCooldown <= 0) {
             b.pegSfxCooldown = 0.075;
             this.audio.playPegHit?.(1.1);
           }
         }
       }
+      for (let i = 0; i < 4; i++) {
+        const a = this.spinnerAngle + (i * Math.PI) / 2;
+        const ux = Math.cos(a);
+        const uy = Math.sin(a);
+        const cp = closestPointOnSegment(b.x, b.y, ux * (cfg.hubR - 4), uy * (cfg.hubR - 4), ux * cfg.bladeLen, uy * cfg.bladeLen);
+        const dx = b.x - cp.x;
+        const dy = b.y - cp.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = b.r + 3;
+        if (dist < minDist) {
+          const nx = dist > 0.0001 ? dx / dist : -uy;
+          const ny = dist > 0.0001 ? dy / dist : ux;
+          b.x = cp.x + nx * minDist;
+          b.y = cp.y + ny * minDist;
+          const segR = Math.hypot(cp.x, cp.y);
+          const wvx = -uy * spinnerOmega * segR;
+          const wvy = ux * spinnerOmega * segR;
+          const rvx = b.vx - wvx;
+          const rvy = b.vy - wvy;
+          const rvn = rvx * nx + rvy * ny;
+          if (rvn < 0) {
+            b.vx -= 1.82 * rvn * nx;
+            b.vy -= 1.82 * rvn * ny;
+            b.obstacleHits += 1;
+            if (b.pegSfxCooldown <= 0) {
+              b.pegSfxCooldown = 0.08;
+              this.audio.playPegHit?.(1.2);
+            }
+          }
+        }
+      }
 
-      // 2. Fixed brass pegs collision
+      // 3. Active pop bumpers (strong pinball kick + flash!)
+      for (const bp of s.bumpers) {
+        const dx = b.x - bp.x;
+        const dy = b.y - bp.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = bp.r + b.r;
+        if (dist < minDist) {
+          let nx = dist > 0.0001 ? dx / dist : Math.random() < 0.5 ? -1 : 1;
+          let ny = dist > 0.0001 ? dy / dist : -1;
+          b.x = bp.x + nx * minDist;
+          b.y = bp.y + ny * minDist;
+          const vn = b.vx * nx + b.vy * ny;
+          if (vn < 0) {
+            b.vx -= 1.75 * vn * nx;
+            b.vy -= 1.75 * vn * ny;
+          }
+          // Pinball bumper active kick (diminishes after 3.8s so balls always exit & finish cleanly!)
+          if (b.elapsed < 3.8) {
+            const kick = 135 + Math.random() * 55;
+            b.vx += nx * kick;
+            b.vy += ny * kick;
+          }
+          b.obstacleHits += 1;
+          bp.flash = 1.0;
+          if (b.pegSfxCooldown <= 0) {
+            b.pegSfxCooldown = 0.09;
+            this.audio.playBumperHit?.();
+            this.effects.push({
+              x: cfg.cx + bp.x,
+              y: cfg.cy + bp.y,
+              vx: 0,
+              vy: 0,
+              life: 0.22,
+              maxLife: 0.22,
+              r: bp.r + 6,
+              color: '#ff9bb0',
+              ring: true,
+            });
+          }
+        }
+      }
+
+      // 4. Fixed brass pegs collision
       for (const peg of s.pegs) {
         const dx = b.x - peg.x;
         const dy = b.y - peg.y;
@@ -566,8 +692,8 @@ export class LotteryController {
         if (dist < minDist) {
           let nx = dist > 0.0001 ? dx / dist : Math.random() < 0.5 ? -1 : 1;
           let ny = dist > 0.0001 ? dy / dist : -1;
-          if (Math.abs(nx) < 0.14 && ny < -0.4) {
-            nx = (Math.random() < 0.5 ? -1 : 1) * 0.3;
+          if (Math.abs(nx) < 0.16 && ny < -0.4) {
+            nx = (Math.random() < 0.5 ? -1 : 1) * 0.34;
             const len = Math.hypot(nx, ny);
             nx /= len;
             ny /= len;
@@ -576,15 +702,15 @@ export class LotteryController {
           b.y = peg.y + ny * minDist;
           const vn = b.vx * nx + b.vy * ny;
           if (vn < 0) {
-            const e = b.elapsed > 5.5 ? 0.32 : 0.68;
+            const e = b.elapsed > 5.5 ? 0.38 : 0.72;
             b.vx -= (1 + e) * vn * nx;
             b.vy -= (1 + e) * vn * ny;
-            if (ny < -0.35 && Math.hypot(b.vx, b.vy) < 52) {
-              const side = nx >= 0 ? 1 : -1;
-              b.vx += side * 68;
+            if (ny < -0.35 && Math.hypot(b.vx, b.vy) < 60) {
+              b.vx += (nx >= 0 ? 1 : -1) * 76;
             }
+            b.obstacleHits += 1;
             if (Math.abs(vn) > 55 && b.pegSfxCooldown <= 0) {
-              b.pegSfxCooldown = 0.065;
+              b.pegSfxCooldown = 0.07;
               this.audio.playPegHit?.(Math.min(1, Math.abs(vn) / 300));
               this.effects.push({
                 x: cfg.cx + peg.x,
@@ -602,7 +728,7 @@ export class LotteryController {
         }
       }
 
-      // 3. Rotating pocket divider walls (capsule segments)
+      // 5. Rotating pocket divider walls + JP/x3 guard pins at high-value mouths!
       const divMinDist = b.r + DIVIDER_THICKNESS;
       for (let i = 0; i < n; i++) {
         const a = this.wheelAngle + i * step;
@@ -620,10 +746,9 @@ export class LotteryController {
           let nx = dist > 0.0001 ? dx / dist : -uy;
           let ny = dist > 0.0001 ? dy / dist : ux;
           if (proj < cfg.divInnerR && Math.abs(dx * (-uy) + dy * ux) < 1.2) {
-            // Avoid balancing dead-on tip of a divider
             const side = Math.random() < 0.5 ? -1 : 1;
-            nx = (-uy * side) * 0.45 + nx * 0.55;
-            ny = (ux * side) * 0.45 + ny * 0.55;
+            nx = -uy * side * 0.45 + nx * 0.55;
+            ny = ux * side * 0.45 + ny * 0.55;
             const len = Math.hypot(nx, ny);
             nx /= len;
             ny /= len;
@@ -637,21 +762,51 @@ export class LotteryController {
           const rvy = b.vy - wallVy;
           const rvn = rvx * nx + rvy * ny;
           if (rvn < 0) {
-            const e = b.elapsed > 5.0 ? 0.2 : 0.38;
+            const e = !canLockNow ? 0.62 : b.elapsed > 5.0 ? 0.22 : 0.42;
             b.vx -= (1 + e) * rvn * nx;
             b.vy -= (1 + e) * rvn * ny;
-            // Subtle tangential follow with spinning divider
-            b.vx += (wallVx - b.vx) * 0.08;
-            b.vy += (wallVy - b.vy) * 0.08;
-            if (Math.abs(rvn) > 75 && b.bounceSfxCooldown <= 0) {
-              b.bounceSfxCooldown = 0.08;
+            b.vx += (wallVx - b.vx) * 0.1;
+            b.vy += (wallVy - b.vy) * 0.1;
+            b.obstacleHits += 1;
+            if (Math.abs(rvn) > 85 && b.bounceSfxCooldown <= 0) {
+              b.bounceSfxCooldown = 0.085;
               this.audio.playBounce?.();
+            }
+          }
+        }
+
+        // Guard pin near the mouth center of high-value pockets (JP / x3 / WILD)
+        if (this._isHighValuePocket(s, i)) {
+          const ga = a + step * 0.5;
+          const gr = cfg.divInnerR - 2;
+          const gx = Math.cos(ga) * gr;
+          const gy = Math.sin(ga) * gr;
+          const gdx = b.x - gx;
+          const gdy = b.y - gy;
+          const gdist = Math.hypot(gdx, gdy);
+          const gmin = b.r + 3.2;
+          if (gdist < gmin) {
+            const gnx = gdist > 0.0001 ? gdx / gdist : Math.cos(ga);
+            const gny = gdist > 0.0001 ? gdy / gdist : Math.sin(ga);
+            b.x = gx + gnx * gmin;
+            b.y = gy + gny * gmin;
+            const gwx = -Math.sin(ga) * omega * gr;
+            const gwy = Math.cos(ga) * omega * gr;
+            const rvn = (b.vx - gwx) * gnx + (b.vy - gwy) * gny;
+            if (rvn < 0) {
+              b.vx -= 1.65 * rvn * gnx;
+              b.vy -= 1.65 * rvn * gny;
+              b.obstacleHits += 1;
+              if (b.pegSfxCooldown <= 0) {
+                b.pegSfxCooldown = 0.08;
+                this.audio.playPegHit?.(1.0);
+              }
             }
           }
         }
       }
 
-      // 4. Outer rotating drum rim constraint
+      // 6. Outer rotating drum rim constraint (lip-out bounce when fast!)
       const rDist = Math.hypot(b.x, b.y);
       const maxR = cfg.outerR - b.r - 2;
       if (rDist > maxR) {
@@ -666,24 +821,24 @@ export class LotteryController {
         const vn = b.vx * nx + b.vy * ny;
         const vt = b.vx * tx + b.vy * ty;
         if (vn > 0) {
-          const e = b.elapsed > 5.0 ? 0.2 : 0.4;
-          const newVt = vt + (wheelSpeed - vt) * (b.elapsed > 4.2 ? 0.24 : 0.08);
+          const e = !canLockNow ? 0.56 : b.elapsed > 5.2 ? 0.22 : 0.44;
+          const newVt = vt + (wheelSpeed - vt) * (b.elapsed > 4.5 ? 0.22 : 0.08);
           b.vx = newVt * tx - e * vn * nx;
           b.vy = newVt * ty - e * vn * ny;
-          if (vn > 80 && b.bounceSfxCooldown <= 0) {
+          if (vn > 85 && b.bounceSfxCooldown <= 0) {
             b.bounceSfxCooldown = 0.09;
             this.audio.playBounce?.();
           }
         }
       }
 
-      // 5. Pocket cup retention & honest lock detection
+      // 7. Pocket cup retention & honest lock detection (forbidden before 1.65s / 2 hits!)
       const curR = Math.hypot(b.x, b.y);
       const ballAng = Math.atan2(b.y, b.x);
       const relAng = normalizeAngle(ballAng - this.wheelAngle);
       const pIdx = Math.floor(relAng / step) % n;
 
-      if (curR > cfg.divInnerR + b.r * 0.35) {
+      if (canLockNow && curR > cfg.divInnerR + b.r * 0.4) {
         if (pIdx === b.lastPocket) {
           b.cupDwell += subDt;
         } else {
@@ -698,20 +853,17 @@ export class LotteryController {
         const cupY = Math.sin(cupAngle) * cupR;
         const wheelVx = -Math.sin(cupAngle) * omega * cupR;
         const wheelVy = Math.cos(cupAngle) * omega * cupR;
-        const relVx = b.vx - wheelVx;
-        const relVy = b.vy - wheelVy;
-        const relSpeed = Math.hypot(relVx, relVy);
+        const relSpeed = Math.hypot(b.vx - wheelVx, b.vy - wheelVy);
 
-        // Once slowed down in a pocket OR after settle ramp, pull into the rotating cup well
-        const inLowerHalf = b.y > -24;
-        const forceSeat = b.elapsed > 5.8 && curR > cfg.divInnerR;
+        const inLowerHalf = b.y > -20;
+        const forceSeat = b.elapsed > 6.5 && curR > cfg.divInnerR;
         const cupActive =
           forceSeat ||
-          (curR > cfg.outerR - b.r - 28 && relSpeed < 260 && (inLowerHalf || b.cupDwell > 0.2 || b.elapsed > 3.2));
+          (curR > cfg.outerR - b.r - 24 && relSpeed < 220 && (inLowerHalf || b.cupDwell > 0.24 || b.elapsed > 3.8));
 
         if (cupActive) {
-          const pull = forceSeat ? 16 : b.elapsed > 3.4 ? 10.5 : 5.8;
-          const damp = forceSeat ? 10.5 : b.elapsed > 3.4 ? 6.2 : 3.4;
+          const pull = forceSeat ? 16 : b.elapsed > 4.0 ? 10.5 : 5.2;
+          const damp = forceSeat ? 10.5 : b.elapsed > 4.0 ? 6.5 : 3.2;
           b.vx += (cupX - b.x) * pull * subDt;
           b.vy += (cupY - b.y) * pull * subDt;
           b.vx += (wheelVx - b.vx) * Math.min(1, damp * subDt);
@@ -719,17 +871,16 @@ export class LotteryController {
         }
 
         const cupDist = Math.hypot(cupX - b.x, cupY - b.y);
-        if (forceSeat || (cupDist < Math.max(22, b.r * 2.1) && relSpeed < (b.elapsed > 3.2 ? 165 : 105))) {
+        if (forceSeat || (cupDist < Math.max(22, b.r * 2.1) && relSpeed < (b.elapsed > 3.8 ? 165 : 105))) {
           b.lockPocket = pIdx;
           b.lockTimer += subDt;
           s.lockedIndex = pIdx;
-          // Gently keep ball centered as the drum carries it around
-          if (b.lockTimer > 0.12) {
-            b.x += (cupX - b.x) * Math.min(1, 14 * subDt);
-            b.y += (cupY - b.y) * Math.min(1, 14 * subDt);
+          if (b.lockTimer > 0.14) {
+            b.x += (cupX - b.x) * Math.min(1, 15 * subDt);
+            b.y += (cupY - b.y) * Math.min(1, 15 * subDt);
           }
         } else if (b.lockTimer > 0) {
-          b.lockTimer = Math.max(0, b.lockTimer - subDt * 2.2);
+          b.lockTimer = Math.max(0, b.lockTimer - subDt * 2.4);
           if (b.lockTimer === 0) s.lockedIndex = -1;
         }
       } else {
@@ -740,8 +891,12 @@ export class LotteryController {
       }
     }
 
-    // Clamp extreme safety guard (if ball somehow still above dividers at 8.8s, drop toward closest outer pocket)
-    if (b.elapsed > 8.8 && b.lockTimer < LOCK_DURATION) {
+    if (this.canNudge() !== prevCanNudge) {
+      this._syncPrompt();
+    }
+
+    // Extreme safety guard (guaranteed finish even under wildest chaos)
+    if (b.elapsed > 9.0 && b.lockTimer < LOCK_DURATION) {
       const ballAng = Math.atan2(b.y, b.x);
       const relAng = normalizeAngle(ballAng - this.wheelAngle);
       const pIdx = Math.floor(relAng / step) % n;
@@ -760,7 +915,6 @@ export class LotteryController {
   }
 
   update(dt, autoPlay = false) {
-    // Update transient effects
     this.effects = this.effects.filter((ef) => {
       ef.life -= dt;
       ef.x += ef.vx * dt;
@@ -773,13 +927,15 @@ export class LotteryController {
     const s = this.state;
     if (!s) {
       this.wheelAngle += dt * 0.42;
+      this.spinnerAngle -= dt * 0.9;
       this.pizzaAngle = this.wheelAngle;
       return;
     }
 
     const cfg = this._getDrumConfig(s);
     if (s.phase !== 'ball_active') {
-      this.wheelAngle += dt * cfg.omega;
+      this.wheelAngle += dt * cfg.idleOmega * this.motorDir;
+      this.spinnerAngle -= dt * 1.4 * this.motorDir;
       if (s.type === 'station') this.pizzaAngle = this.wheelAngle;
     }
 
@@ -787,19 +943,16 @@ export class LotteryController {
       s.reachPulse += dt * 7;
     }
 
-    // Wait-launch auto play
     if (s.phase === 'wait_launch' && autoPlay) {
       s.autoWait += dt;
       if (s.autoWait >= 0.75) {
-        const autoPower = 0.42 + Math.random() * 0.5;
-        this.launchBall(autoPower);
+        this.launchBall(0.35 + Math.random() * 0.6);
       }
       return;
     }
 
-    // Charging power gauge oscillation (15% <-> 100%)
     if (s.phase === 'charging') {
-      s.chargePower += s.chargeDir * dt * 1.15;
+      s.chargePower += s.chargeDir * dt * 1.35;
       if (s.chargePower >= 1) {
         s.chargePower = 1;
         s.chargeDir = -1;
@@ -808,7 +961,7 @@ export class LotteryController {
         s.chargeDir = 1;
       }
       s.chargeTick += dt;
-      if (s.chargeTick >= 0.09) {
+      if (s.chargeTick >= 0.085) {
         s.chargeTick = 0;
         this.audio.playChargeTick?.(s.chargePower);
       }
@@ -822,7 +975,6 @@ export class LotteryController {
     }
 
     if (s.phase === 'pause') {
-      // Keep any settled ball visually pinned in the winning pocket during pause
       if (s.ball && s.lockedIndex >= 0) {
         const n = this._getPocketCount(s);
         const step = (Math.PI * 2) / n;
@@ -858,7 +1010,7 @@ export class LotteryController {
         const info = COLOR_MAP[slice.color];
         s.bannerText = `${info.icon} ${info.label} JPC ポケット入賞!!`;
         s.phase = 'pause';
-        s.resolveTimer = 0.95;
+        s.resolveTimer = 1.0;
         s.nextAction = () => {
           this._enterJackpotChance(slice.color);
         };
@@ -866,7 +1018,6 @@ export class LotteryController {
         return;
       }
 
-      // WIN pocket -> award medals AND evolve THIS exact pocket into its growColor JPC pocket!
       const winAmt = slice.value || 30;
       const growColor = slice.growColor || DEFAULT_GROW_COLORS[Math.floor(idx / 2) % 3];
       const info = COLOR_MAP[growColor];
@@ -874,11 +1025,11 @@ export class LotteryController {
       this.callbacks.onAwardMedals?.(winAmt, false);
       this.pizza[idx] = { kind: 'jpc', color: growColor, value: 0, upgraded: true };
       this.callbacks.onPizzaChange?.(this.pizza);
-      this.callbacks.onCutin?.(`+${winAmt}枚 ＆ ${info.icon} ${info.label} JPC に昇格!`, 1400);
+      this.callbacks.onCutin?.(`+${winAmt}枚 ＆ ${info.icon} ${info.label} JPC に昇格!`, 1450);
       this.callbacks.onLog?.(`SC確定: +${winAmt}枚 ＆ ポケット#${idx + 1}が ${info.label} JPC 枠に進化！`);
       s.bannerText = `+${winAmt}枚 ＆ ${info.icon} ${info.label} JPC へ昇格！`;
       s.phase = 'pause';
-      s.resolveTimer = 1.2;
+      s.resolveTimer = 1.25;
       this._syncPrompt();
       return;
     }
@@ -917,11 +1068,12 @@ export class LotteryController {
 
       s.bannerText = `${p.label} 入賞！(${s.counts[p.key]}/3)`;
       s.phase = 'pause';
-      s.resolveTimer = 0.7;
+      s.resolveTimer = 0.72;
       s.nextAction = () => {
         s.phase = 'wait_launch';
         s.ball = null;
         s.lockedIndex = -1;
+        this._rollRandomMotor();
         this._syncPrompt();
       };
       this._syncPrompt();
@@ -941,7 +1093,8 @@ export class LotteryController {
           s.phase = 'wait_launch';
           s.ball = null;
           s.lockedIndex = -1;
-          s.pegs = buildPegs(DRUM_CONFIGS.aquaWheel);
+          Object.assign(s, buildObstacles(DRUM_CONFIGS.aquaWheel));
+          this._rollRandomMotor();
           this._syncPrompt();
         };
         this._syncPrompt();
@@ -1029,6 +1182,7 @@ export class LotteryController {
         s.phase = 'wait_launch';
         s.ball = null;
         s.lockedIndex = -1;
+        this._rollRandomMotor();
         this._syncPrompt();
       };
       this._syncPrompt();
@@ -1119,7 +1273,6 @@ export class LotteryController {
     const cfg = this._getDrumConfig(s);
     ctx.save();
 
-    // Backdrop glow matching current lottery
     const bg = ctx.createRadialGradient(cfg.cx, cfg.cy, 30, cfg.cx, cfg.cy, 440);
     if (s.type === 'crimson') {
       bg.addColorStop(0, 'rgba(130, 14, 42, 0.96)');
@@ -1143,7 +1296,6 @@ export class LotteryController {
       ctx.fillRect(0, 0, 680, 500);
     }
 
-    // Build slice visual specs
     let slices = [];
     let compactText = false;
     if (s.type === 'station') {
@@ -1184,19 +1336,13 @@ export class LotteryController {
 
     this._drawGravityDrum(ctx, cfg, slices, s, compactText);
 
-    // Side boards for Crimson / Fortune
-    if (s.type === 'crimson') {
-      this._drawCrimsonBoard(ctx, 434, 134, s);
-    } else if (s.type === 'fortune') {
-      this._drawBingoCard(ctx, 416, 130, s);
-    }
+    if (s.type === 'crimson') this._drawCrimsonBoard(ctx, 434, 134, s);
+    else if (s.type === 'fortune') this._drawBingoCard(ctx, 416, 130, s);
 
-    // Nudge charge indicator on drum corner
     if (s.phase === 'ball_active' || s.phase === 'wait_launch' || s.phase === 'charging') {
-      this._drawNudgeHud(ctx, 18, 456, s.nudgesLeft, s.phase === 'ball_active');
+      this._drawNudgeHud(ctx, 18, 456, s.nudgesLeft, this.canNudge());
     }
 
-    // Transient wind/peg effects
     for (const ef of this.effects) {
       const a = Math.max(0, ef.life / ef.maxLife);
       ctx.save();
@@ -1205,7 +1351,7 @@ export class LotteryController {
         ctx.strokeStyle = ef.color;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(ef.x, ef.y, ef.r * (1.8 - a), 0, Math.PI * 2);
+        ctx.arc(ef.x, ef.y, ef.r * (1.85 - a), 0, Math.PI * 2);
         ctx.stroke();
       } else {
         ctx.fillStyle = ef.color;
@@ -1220,7 +1366,7 @@ export class LotteryController {
   }
 
   _drawGravityDrum(ctx, cfg, slices, s, compactText) {
-    const { cx, cy, outerR, hubR, divInnerR } = cfg;
+    const { cx, cy, outerR, hubR, bladeLen, divInnerR } = cfg;
     const n = slices.length;
     const step = (Math.PI * 2) / n;
 
@@ -1236,7 +1382,7 @@ export class LotteryController {
     ctx.lineWidth = 6;
     ctx.stroke();
 
-    // Inner dark glass arena
+    // Inner glass arena
     ctx.beginPath();
     ctx.arc(0, 0, outerR, 0, Math.PI * 2);
     const arenaGrad = ctx.createRadialGradient(0, -40, 18, 0, 0, outerR);
@@ -1246,7 +1392,7 @@ export class LotteryController {
     ctx.fillStyle = arenaGrad;
     ctx.fill();
 
-    // Spinning outer pocket ring + divider walls
+    // Spinning outer pocket ring + dividers + high-value guard pins
     ctx.save();
     ctx.rotate(this.wheelAngle);
 
@@ -1256,7 +1402,6 @@ export class LotteryController {
       const sl = slices[i];
       const isLocked = s.lockedIndex === i;
 
-      // Subtle tinted sector behind pegs for immediate visual clarity
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.arc(0, 0, divInnerR, a0, a1);
@@ -1266,26 +1411,16 @@ export class LotteryController {
       ctx.fill();
       ctx.globalAlpha = 1;
 
-      // Solid outer pocket compartment
       ctx.beginPath();
       ctx.arc(0, 0, outerR, a0, a1);
       ctx.arc(0, 0, divInnerR, a1, a0, true);
       ctx.closePath();
       ctx.fillStyle = sl.bg;
       ctx.fill();
+      ctx.strokeStyle = isLocked ? '#ffffff' : sl.stroke || '#fff';
+      ctx.lineWidth = isLocked ? 4 : 1.8;
+      ctx.stroke();
 
-      // Highlight ring when ball is locking in this pocket
-      if (isLocked) {
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 4;
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = sl.stroke || '#fff';
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-      }
-
-      // Pocket cup recess indicator
       const cupAng = a0 + step / 2;
       const cupR = outerR - cfg.ballR - 4;
       ctx.beginPath();
@@ -1293,7 +1428,6 @@ export class LotteryController {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
       ctx.fill();
 
-      // Pocket label positioned cleanly in the outer rim
       ctx.save();
       ctx.rotate(cupAng);
       ctx.fillStyle = '#fff';
@@ -1311,7 +1445,7 @@ export class LotteryController {
       ctx.restore();
     }
 
-    // Physical brass divider walls (matches collision segments exactly!)
+    // Physical brass divider walls & JP guard pins
     for (let i = 0; i < n; i++) {
       const a = i * step;
       const x0 = Math.cos(a) * divInnerR;
@@ -1331,10 +1465,38 @@ export class LotteryController {
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
       ctx.stroke();
+
+      if (this._isHighValuePocket(s, i)) {
+        const ga = a + step * 0.5;
+        const gr = divInnerR - 2;
+        ctx.fillStyle = '#fff6c2';
+        ctx.strokeStyle = '#ff3b5c';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ga) * gr, Math.sin(ga) * gr, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
-    // Fixed brass pegs (matches collision pegs exactly!)
+    // Fixed upper inner deflector vane
+    const def = s.deflector;
+    ctx.strokeStyle = '#ffe680';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(def.x0, def.y0);
+    ctx.lineTo(def.x1, def.y1);
+    ctx.stroke();
+    ctx.strokeStyle = '#ff3b5c';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(def.x0, def.y0);
+    ctx.lineTo(def.x1, def.y1);
+    ctx.stroke();
+
+    // Fixed brass pegs
     for (const peg of s.pegs) {
       const pg = ctx.createRadialGradient(peg.x - 1.5, peg.y - 1.5, 0.5, peg.x, peg.y, peg.r);
       pg.addColorStop(0, '#fff9d6');
@@ -1344,35 +1506,69 @@ export class LotteryController {
       ctx.beginPath();
       ctx.arc(peg.x, peg.y, peg.r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
     }
 
-    // Center crown bumper
+    // 3 Active Pop Bumpers
+    for (const bp of s.bumpers) {
+      ctx.save();
+      ctx.shadowColor = bp.flash > 0 ? '#fff6a8' : '#ff3b5c';
+      ctx.shadowBlur = bp.flash > 0 ? 22 : 10;
+      const bg = ctx.createRadialGradient(bp.x - 4, bp.y - 4, 2, bp.x, bp.y, bp.r);
+      if (bp.flash > 0.1) {
+        bg.addColorStop(0, '#ffffff');
+        bg.addColorStop(0.5, '#ffe066');
+        bg.addColorStop(1, '#ff3b5c');
+      } else {
+        bg.addColorStop(0, '#ff9bb0');
+        bg.addColorStop(0.6, '#d62246');
+        bg.addColorStop(1, '#5e0a24');
+      }
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(bp.x, bp.y, bp.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff3be';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Counter-rotating 4-blade windmill spinner + central hub
+    ctx.save();
+    ctx.rotate(this.spinnerAngle);
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.fillStyle = '#ffe066';
+      ctx.strokeStyle = '#9e5d06';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(hubR - 5, -4, bladeLen - hubR + 5, 8, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
     ctx.beginPath();
     ctx.arc(0, 0, hubR, 0, Math.PI * 2);
-    const hubGrad = ctx.createRadialGradient(-5, -5, 3, 0, 0, hubR);
-    hubGrad.addColorStop(0, '#3e4e8f');
-    hubGrad.addColorStop(0.7, '#182046');
-    hubGrad.addColorStop(1, '#0b0e20');
+    const hubGrad = ctx.createRadialGradient(-4, -4, 2, 0, 0, hubR);
+    hubGrad.addColorStop(0, '#4458a8');
+    hubGrad.addColorStop(1, '#101533');
     ctx.fillStyle = hubGrad;
     ctx.fill();
     ctx.strokeStyle = '#ffe066';
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.fillStyle = '#fff2a6';
-    ctx.font = '900 18px sans-serif';
+    ctx.font = '900 14px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('♛', 0, 1);
 
-    // Top shooter nozzle + charge power gauge + ballistic preview arc
+    // Shooter ball & power bar (NO ballistic preview line!)
     if (s.phase === 'wait_launch' || s.phase === 'charging') {
-      this._drawShooterPreview(ctx, cfg, s.chargePower, s.phase === 'charging');
+      this._drawShooterNoPreview(ctx, cfg, s.chargePower, s.phase === 'charging');
     }
 
-    // Ball trail & active ball / orb
     if (s.ball) {
       const b = s.ball;
       for (let i = 0; i < b.trail.length; i++) {
@@ -1388,7 +1584,6 @@ export class LotteryController {
 
       this._drawPhysicsBall(ctx, b);
 
-      // Lock progress ring around the ball while stabilizing inside a pocket
       if (b.lockTimer > 0 && b.lockPocket >= 0) {
         const pct = Math.min(1, b.lockTimer / LOCK_DURATION);
         ctx.strokeStyle = '#fff3a8';
@@ -1402,41 +1597,9 @@ export class LotteryController {
     ctx.restore();
   }
 
-  _drawShooterPreview(ctx, cfg, power, charging) {
-    const launch = getLaunchState(cfg, power);
+  _drawShooterNoPreview(ctx, cfg, power, charging) {
+    const launch = getLaunchState(cfg, power, false);
 
-    // Dotted ballistic preview arc (first ~0.42s under real GRAVITY)
-    let px = launch.x;
-    let py = launch.y;
-    let vx = launch.vx;
-    let vy = launch.vy;
-    const stepDt = 0.032;
-    const maxR = cfg.outerR - cfg.ballR - 2;
-    for (let i = 0; i < 12; i++) {
-      vy += GRAVITY * stepDt;
-      px += vx * stepDt;
-      py += vy * stepDt;
-      const d = Math.hypot(px, py);
-      if (d > maxR) {
-        const nx = px / d;
-        const ny = py / d;
-        px = nx * maxR;
-        py = ny * maxR;
-        const vn = vx * nx + vy * ny;
-        if (vn > 0) {
-          vx -= 1.05 * vn * nx;
-          vy -= 1.05 * vn * ny;
-        }
-      }
-      ctx.globalAlpha = (charging ? 0.78 : 0.4) * (1 - i / 13);
-      ctx.fillStyle = power > 0.75 ? '#ff8866' : power > 0.45 ? '#ffe680' : '#7ef0ff';
-      ctx.beginPath();
-      ctx.arc(px, py, charging ? 3.4 : 2.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // Shooter ball preview sitting at the launch gate
     ctx.save();
     ctx.shadowColor = charging ? '#ffae00' : '#fff';
     ctx.shadowBlur = charging ? 18 : 10;
@@ -1446,7 +1609,6 @@ export class LotteryController {
     ctx.fill();
     ctx.restore();
 
-    // Power gauge arc along upper-right bezel
     const barStart = -Math.PI * 0.72;
     const barSpan = Math.PI * 0.44;
     ctx.strokeStyle = 'rgba(255,255,255,0.22)';
@@ -1490,7 +1652,6 @@ export class LotteryController {
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // Rotating 2D surface markings so spin is clearly visible
     ctx.rotate(b.spinAngle);
     ctx.strokeStyle = b.isOrb ? 'rgba(255, 240, 150, 0.8)' : 'rgba(25, 42, 86, 0.55)';
     ctx.lineWidth = 2;
@@ -1507,23 +1668,23 @@ export class LotteryController {
   _drawNudgeHud(ctx, x, y, nudgesLeft, active) {
     ctx.save();
     ctx.fillStyle = active ? 'rgba(18, 36, 78, 0.9)' : 'rgba(10, 14, 30, 0.65)';
-    ctx.strokeStyle = active && nudgesLeft > 0 ? '#7ef0ff' : 'rgba(255,255,255,0.25)';
+    ctx.strokeStyle = active ? '#7ef0ff' : 'rgba(255,255,255,0.22)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(x, y, 166, 30, 9);
+    ctx.roundRect(x, y, 162, 30, 9);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = active && nudgesLeft > 0 ? '#9ceeff' : '#9eb0d6';
+    ctx.fillStyle = active ? '#9ceeff' : '#9eb0d6';
     ctx.font = '900 10.5px Orbitron, Noto Sans JP, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('💨 NUDGE', x + 10, y + 15);
+    ctx.fillText('🎲 SHAKE', x + 10, y + 15);
 
     for (let i = 0; i < MAX_NUDGES; i++) {
       ctx.beginPath();
-      ctx.arc(x + 96 + i * 22, y + 15, 6.5, 0, Math.PI * 2);
-      ctx.fillStyle = i < nudgesLeft ? '#38d9ff' : 'rgba(255,255,255,0.16)';
+      ctx.arc(x + 114 + i * 22, y + 15, 7, 0, Math.PI * 2);
+      ctx.fillStyle = i < nudgesLeft && active ? '#38d9ff' : i < nudgesLeft ? '#7fa8d8' : 'rgba(255,255,255,0.16)';
       ctx.fill();
       ctx.strokeStyle = i < nudgesLeft ? '#e6fcff' : 'rgba(255,255,255,0.3)';
       ctx.lineWidth = 1.2;
