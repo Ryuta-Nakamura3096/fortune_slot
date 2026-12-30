@@ -151,6 +151,22 @@ export class SoundEngine {
     this._tone(520, 0.1, 'sine', 0.06, 0.02, 240);
   }
 
+  playBumperHit() {
+    const f = 960 + Math.random() * 220;
+    this._tone(f, 0.09, 'sawtooth', 0.085, 0, f * 1.45);
+    this._tone(f * 0.5, 0.08, 'triangle', 0.08, 0.01);
+  }
+
+  playReachCrawlTick(progress = 0) {
+    const f = 420 + progress * 460;
+    this._tone(f, 0.055, 'triangle', 0.07, 0, f * 1.05);
+  }
+
+  playNearMiss() {
+    this._tone(330, 0.18, 'triangle', 0.08, 0, 220);
+    this._tone(246.94, 0.25, 'sine', 0.06, 0.12, 196);
+  }
+
   playPocket(excited = false) {
     if (excited) {
       [587.33, 880, 1174.66, 1567.98].forEach((f, i) => {

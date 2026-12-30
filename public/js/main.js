@@ -3,7 +3,7 @@ import { SlotMachine } from './slot.js';
 import { PusherTable } from './pusher.js';
 import { LotteryController, createInitialPizza } from './lotteries.js';
 
-export const GAME_VERSION = '1.1.0';
+export const GAME_VERSION = '1.2.0';
 
 const SAVE_KEY = 'trinity_fortune_save_v1';
 const JP_BASE = { crimson: 1000, aqua: 1200, fortune: 1500 };
@@ -34,7 +34,9 @@ const dom = {
   slotFrame: $('slotFrame'),
   slotFreezeOverlay: $('slotFreezeOverlay'),
   reachLaser: $('reachLaser'),
+  slotCutinBadge: $('slotCutinBadge'),
   reelStrips: [$('reelStrip0'), $('reelStrip1'), $('reelStrip2')],
+  reelCols: Array.from(document.querySelectorAll('.reel-col')),
   slotBanner: $('slotBanner'),
   stockSlots: $('stockSlots'),
   legendInfo: $('legendInfo'),
@@ -197,8 +199,8 @@ function renderHud() {
   dom.aimLeftBtn.classList.toggle('nudge-mode', canNudge);
   dom.aimRightBtn.classList.toggle('nudge-mode', canNudge);
   if (nudgeMode) {
-    dom.aimLeftBtn.textContent = `💨 左ナッジ (${nudgesLeft})`;
-    dom.aimRightBtn.textContent = `右ナッジ (${nudgesLeft}) 💨`;
+    dom.aimLeftBtn.textContent = `🎲 左揺らし (${nudgesLeft})`;
+    dom.aimRightBtn.textContent = `右揺らし (${nudgesLeft}) 🎲`;
   } else {
     dom.aimLeftBtn.textContent = '◀ 左狙い';
     dom.aimRightBtn.textContent = '右狙い ▶';
