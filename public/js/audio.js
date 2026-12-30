@@ -134,6 +134,23 @@ export class SoundEngine {
     this._tone(f, 0.045, 'triangle', 0.05, 0, f * 0.7);
   }
 
+  playPegHit(boost = 1) {
+    const base = 780 + Math.random() * 260 + boost * 160;
+    this._tone(base, 0.055, 'sine', 0.065, 0, base * 0.78);
+    this._tone(base * 1.6, 0.035, 'triangle', 0.025, 0.004);
+  }
+
+  playChargeTick(power = 0.5) {
+    const f = 260 + power * 520;
+    this._tone(f, 0.04, 'triangle', 0.045, 0, f * 1.08);
+  }
+
+  playNudge() {
+    this.unlock();
+    this._tone(320, 0.14, 'sawtooth', 0.075, 0, 860);
+    this._tone(520, 0.1, 'sine', 0.06, 0.02, 240);
+  }
+
   playPocket(excited = false) {
     if (excited) {
       [587.33, 880, 1174.66, 1567.98].forEach((f, i) => {

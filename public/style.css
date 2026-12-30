@@ -1012,6 +1012,14 @@ button {
   font-size: 13px;
 }
 
+.aim-btn.nudge-mode {
+  background: linear-gradient(135deg, rgba(36, 210, 255, 0.34), rgba(155, 89, 255, 0.42));
+  border-color: #9ceeff;
+  color: #fff;
+  box-shadow: 0 0 14px rgba(36, 210, 255, 0.48);
+  animation: pulseGlow 0.95s ease-in-out infinite;
+}
+
 .aim-indicator {
   display: flex;
   align-items: center;
@@ -1055,6 +1063,14 @@ button {
   color: #fff;
   box-shadow: 0 0 24px rgba(255, 59, 92, 0.72);
   animation: pulseGlow 0.9s ease-in-out infinite;
+}
+
+.drop-btn.charging-mode {
+  background: linear-gradient(180deg, #fff2a6 0%, #ff9f1c 55%, #ff2e55 100%);
+  border-color: #ffffff;
+  color: #1f0a00;
+  box-shadow: 0 0 32px rgba(255, 196, 0, 0.92);
+  transform: scale(1.04);
 }
 
 .drop-btn-main {

@@ -287,6 +287,11 @@ export class PusherTable {
 
       it.x += it.vx * dt;
       it.y += it.vy * dt;
+      if (it.type === 'orb') {
+        const moveDist = Math.hypot(it.vx, it.vy) * dt;
+        it.angle += (it.vx >= 0 ? 1 : -1) * (moveDist / Math.max(8, it.r)) * 1.6;
+        if (pusherDelta > 0 && it.y > 160) it.angle += pusherDelta * 0.08;
+      }
       it.vx *= Math.pow(0.06, dt);
       it.vy *= Math.pow(0.08, dt);
 
@@ -681,6 +686,25 @@ export class PusherTable {
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.shadowBlur = 0;
+
+      // Rotating 2D orb energy bands for rolling feel
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(it.x, drawY, it.r - 2, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.translate(it.x, drawY);
+      ctx.rotate(it.angle || 0);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, it.r * 0.9, it.r * 0.34, 0.35, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 232, 118, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, it.r * 0.85, it.r * 0.3, -0.75, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
 
       ctx.fillStyle = '#071436';
       ctx.font = '900 10px Orbitron, sans-serif';
