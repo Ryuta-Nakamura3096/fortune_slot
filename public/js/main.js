@@ -3,7 +3,7 @@ import { SlotMachine } from './slot.js';
 import { PusherTable } from './pusher.js';
 import { LotteryController, createInitialPizza } from './lotteries.js';
 
-export const GAME_VERSION = '1.0.0';
+export const GAME_VERSION = '1.1.0';
 
 const SAVE_KEY = 'trinity_fortune_save_v1';
 const JP_BASE = { crimson: 1000, aqua: 1200, fortune: 1500 };
@@ -190,12 +190,34 @@ function renderHud() {
   dom.autoBtnFooter.classList.toggle('active', state.autoPlay);
   dom.autoBtnFooterText.textContent = state.autoPlay ? 'AUTO ON' : 'AUTO OFF';
 
-  // Drop button label switches cleanly during lottery
+  // Aim / Air Nudge buttons switch cleanly during lottery
+  const nudgeMode = lottery.isActive();
+  const nudgesLeft = lottery.getNudgesLeft();
+  const canNudge = lottery.canNudge();
+  dom.aimLeftBtn.classList.toggle('nudge-mode', canNudge);
+  dom.aimRightBtn.classList.toggle('nudge-mode', canNudge);
+  if (nudgeMode) {
+    dom.aimLeftBtn.textContent = `💨 左ナッジ (${nudgesLeft})`;
+    dom.aimRightBtn.textContent = `右ナッジ (${nudgesLeft}) 💨`;
+  } else {
+    dom.aimLeftBtn.textContent = '◀ 左狙い';
+    dom.aimRightBtn.textContent = '右狙い ▶';
+  }
+
+  // Drop button label switches cleanly during lottery charge/launch
+  const charging = lottery.isCharging();
   const launchMode = lottery.canLaunchBall();
-  dom.dropBtn.classList.toggle('launch-mode', launchMode);
-  if (launchMode) {
-    dom.dropBtnMain.textContent = '🎯 ボール発射';
-    dom.dropBtnSub.textContent = '抽選開始 (Space)';
+  dom.dropBtn.classList.toggle('launch-mode', launchMode && !charging);
+  dom.dropBtn.classList.toggle('charging-mode', charging);
+  if (charging) {
+    const pct = Math.round(lottery.getChargePower() * 100);
+    dom.dropBtnMain.textContent = `⚡ ${pct}%`;
+    dom.dropBtnSub.textContent = '離して発射！';
+    dom.launchCenterBtn.textContent = `⚡ ${pct}% 離して発射！`;
+  } else if (launchMode) {
+    dom.dropBtnMain.textContent = '🎯 パワー発射';
+    dom.dropBtnSub.textContent = '長押し調整 (Space)';
+    dom.launchCenterBtn.textContent = '🎯 長押しパワー発射 (Space)';
   } else {
     dom.dropBtnMain.textContent = state.wideMode ? '● 3枚ワイド投入' : '● メダル投入';
     dom.dropBtnSub.textContent = '長押し連射 (Space)';
@@ -349,7 +371,7 @@ function dropMedalsOnce() {
     return;
   }
   if (lottery.isActive()) {
-    lottery.launchBall();
+    lottery.startCharge();
     return;
   }
   const cost = state.wideMode ? 3 : 1;
@@ -404,29 +426,57 @@ function toggleRules(force = null) {
 
 // Event bindings
 dom.aimLeftBtn.addEventListener('click', () => {
-  pusher.setAim(pusher.aim - 1);
+  if (lottery.isActive()) {
+    lottery.nudge(-1);
+  } else {
+    pusher.setAim(pusher.aim - 1);
+  }
   renderHud();
 });
 dom.aimRightBtn.addEventListener('click', () => {
-  pusher.setAim(pusher.aim + 1);
+  if (lottery.isActive()) {
+    lottery.nudge(1);
+  } else {
+    pusher.setAim(pusher.aim + 1);
+  }
   renderHud();
 });
 
-dom.dropBtn.addEventListener('pointerdown', () => {
+dom.dropBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (lottery.isActive()) {
+    audio.unlock();
+    lottery.startCharge();
+    renderHud();
+    return;
+  }
   state.dropHeld = true;
   dropMedalsOnce();
   state.dropCooldown = 0.2;
 });
 window.addEventListener('pointerup', () => {
   state.dropHeld = false;
+  if (lottery.isCharging()) {
+    lottery.releaseLaunch();
+    renderHud();
+  }
 });
 dom.dropBtn.addEventListener('pointerleave', () => {
   state.dropHeld = false;
 });
 
-dom.launchCenterBtn.addEventListener('click', () => {
+dom.launchCenterBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
   audio.unlock();
-  lottery.launchBall();
+  lottery.startCharge();
+  renderHud();
+});
+dom.launchCenterBtn.addEventListener('pointerup', (e) => {
+  e.preventDefault();
+  if (lottery.isCharging()) {
+    lottery.releaseLaunch();
+    renderHud();
+  }
 });
 dom.wideBtn.addEventListener('click', toggleWide);
 dom.autoBtn.addEventListener('click', toggleAuto);
@@ -460,11 +510,13 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
     e.preventDefault();
-    pusher.setAim(pusher.aim - 1);
+    if (lottery.isActive()) lottery.nudge(-1);
+    else pusher.setAim(pusher.aim - 1);
     renderHud();
   } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
     e.preventDefault();
-    pusher.setAim(pusher.aim + 1);
+    if (lottery.isActive()) lottery.nudge(1);
+    else pusher.setAim(pusher.aim + 1);
     renderHud();
   } else if (e.code === 'ArrowUp' || e.code === 'KeyB') {
     e.preventDefault();
@@ -486,6 +538,10 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space' || e.code === 'Enter') {
     state.dropHeld = false;
+    if (lottery.isCharging()) {
+      lottery.releaseLaunch();
+      renderHud();
+    }
   }
 });
 

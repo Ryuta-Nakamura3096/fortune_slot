@@ -1,6 +1,6 @@
 {
   "name": "fortune-slot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "TRINITY FORTUNE - Arcade medal pusher, 3-reel slot, station challenge, and 3 progressive jackpot chances.",
   "scripts": {
