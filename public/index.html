@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TRINITY FORTUNE（トリニティ・フォーチュン）</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;900&family=Orbitron:wght@600;700;900&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="ambient-backdrop" aria-hidden="true">
+    <div class="ambient-beams"></div>
+    <div class="ambient-orb orb-crimson"></div>
+    <div class="ambient-orb orb-aqua"></div>
+    <div class="ambient-orb orb-gold"></div>
+  </div>
+
+  <div id="app" class="app-shell">
+    <!-- Top Header HUD -->
+    <header class="hud-header" aria-label="ゲーム情報">
+      <div class="hud-left">
+        <a href="https://rum-nakamura.pages.dev/" class="hud-home-link" title="ホームへ戻る">
+          <span aria-hidden="true">‹</span>
+          <span>ホーム</span>
+        </a>
+        <div class="brand-group">
+          <span class="brand-gem" aria-hidden="true">♛</span>
+          <h1 class="brand-title">TRINITY FORTUNE</h1>
+          <span id="versionBadge" class="version-badge">ver 1.0.0</span>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-chip stat-medals">
+          <span class="stat-label">MEDALS</span>
+          <span id="medalCount" class="stat-value">300</span>
+        </div>
+        <div class="stat-chip stat-best">
+          <span class="stat-label">BEST</span>
+          <span id="bestMedals" class="stat-value">300</span>
+        </div>
+        <div class="stat-chip stat-jp">
+          <span class="stat-label">JP COUNT</span>
+          <div class="jp-count-row">
+            <span id="jpCount" class="stat-value">0</span>
+            <span id="trinityCrownBadge" class="trinity-badge hidden" title="3大ジャックポット全制覇！">👑 TRINITY</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="refillBtn" type="button" class="hud-btn hud-btn-refill hidden" title="無料補給 (R)">
+          🪙 無料補給 +200
+        </button>
+        <button id="autoBtn" type="button" class="hud-btn hud-btn-auto" title="オートプレイ切替 (Z)">
+          ⚡ AUTO
+        </button>
+        <button id="rulesBtn" type="button" class="hud-btn" title="ルール・配当ガイド (H)">
+          📖 ルール
+        </button>
+        <button id="muteBtn" type="button" class="hud-btn hud-btn-icon" title="サウンド切替 (M)">
+          🔊
+        </button>
+      </div>
+    </header>
+
+    <!-- 3 Progressive Jackpot Marquee -->
+    <section class="jp-marquee" aria-label="プログレッシブ ジャックポット">
+      <div id="jpCardCrimson" class="jp-card jp-crimson">
+        <div class="jp-card-top">
+          <span class="jp-card-name">🔥 CRIMSON JP</span>
+          <span id="jpBadgeCrimson" class="jp-won-dot" title="獲得済みバッジ">●</span>
+        </div>
+        <div id="jpValCrimson" class="jp-card-value">1000</div>
+        <div class="jp-card-sub">3球先取カラーレース</div>
+      </div>
+      <div id="jpCardAqua" class="jp-card jp-aqua">
+        <div class="jp-card-top">
+          <span class="jp-card-name">💧 AQUA JP</span>
+          <span id="jpBadgeAqua" class="jp-won-dot" title="獲得済みバッジ">●</span>
+        </div>
+        <div id="jpValAqua" class="jp-card-value">1200</div>
+        <div class="jp-card-sub">倍率×最大3倍ホイール</div>
+      </div>
+      <div id="jpCardFortune" class="jp-card jp-fortune">
+        <div class="jp-card-top">
+          <span class="jp-card-name">🌟 FORTUNE JP</span>
+          <span id="jpBadgeFortune" class="jp-won-dot" title="獲得済みバッジ">●</span>
+        </div>
+        <div id="jpValFortune" class="jp-card-value">1500</div>
+        <div class="jp-card-sub">3×3 トリニティビンゴ</div>
+      </div>
+    </section>
+
+    <!-- Main Arcade Cabinet -->
+    <main class="cabinet-main">
+      <!-- Left: Slot & Trinity Pizza Panel -->
+      <section class="cabinet-panel slot-panel" aria-label="スロット＆ピザルーレット">
+        <div class="slot-header-row">
+          <div id="modeBadge" class="mode-badge mode-normal">NORMAL MODE</div>
+          <div class="stock-level-box">
+            <span class="stock-level-label">STOCK LV</span>
+            <span id="stockLevelText" class="stock-level-val">LV.1 (×1.0)</span>
+          </div>
+        </div>
+
+        <!-- 3-Reel Digital Slot Machine -->
+        <div id="slotFrame" class="slot-frame">
+          <div id="slotPreviewFlash" class="slot-preview-flash" aria-hidden="true"></div>
+          <div id="slotFreezeOverlay" class="slot-freeze-overlay hidden" aria-hidden="true">
+            <div class="freeze-emblem">♛</div>
+            <div class="freeze-text">TRINITY FREEZE</div>
+          </div>
+          <div id="reachLaser" class="reach-laser hidden" aria-hidden="true"></div>
+
+          <div class="reels-window">
+            <div class="reel-col" data-reel="0">
+              <div id="reelStrip0" class="reel-strip"></div>
+            </div>
+            <div class="reel-col" data-reel="1">
+              <div id="reelStrip1" class="reel-strip"></div>
+            </div>
+            <div class="reel-col" data-reel="2">
+              <div id="reelStrip2" class="reel-strip"></div>
+            </div>
+            <div class="payline-guide" aria-hidden="true"></div>
+          </div>
+
+          <div id="slotBanner" class="slot-banner">START CHECKER にメダルを入れよう！</div>
+        </div>
+
+        <!-- Stock Hold Bar (8 slots) -->
+        <div class="stock-bar-wrap" aria-label="スロット保留">
+          <span class="stock-caption">保留</span>
+          <div id="stockSlots" class="stock-slots">
+            <span class="stock-dot"></span>
+            <span class="stock-dot"></span>
+            <span class="stock-dot"></span>
+            <span class="stock-dot"></span>
+            <span class="stock-dot"></span>
+            <span class="stock-dot"></span>
+            <span class="stock-dot"></span>
+            <span class="stock-dot"></span>
+          </div>
+          <span id="legendInfo" class="legend-info"></span>
+        </div>
+
+        <!-- 6-Slice Trinity Pizza Roulette -->
+        <div class="pizza-panel">
+          <div class="pizza-header">
+            <span class="pizza-title">🍕 トリニティ・ピザルーレット</span>
+            <span id="pizzaHint" class="pizza-hint">通常マス停止で JPC マスへ育成！</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-wheel-wrap">
+              <canvas id="pizzaCanvas" width="210" height="210"></canvas>
+              <div class="pizza-pointer" aria-hidden="true">▼</div>
+            </div>
+            <div class="pizza-legend">
+              <div class="pizza-legend-item"><span class="swatch sw-crimson"></span>🔥 CRIMSON JPC</div>
+              <div class="pizza-legend-item"><span class="swatch sw-aqua"></span>💧 AQUA JPC</div>
+              <div class="pizza-legend-item"><span class="swatch sw-fortune"></span>🌟 FORTUNE JPC</div>
+              <div class="pizza-legend-item"><span class="swatch sw-normal"></span>WIN (昇格枠)</div>
+              <div class="orb-status-card">
+                <div class="orb-status-label">フィールド オーブ</div>
+                <div id="orbStatusText" class="orb-status-val">🔮 ×1 (落下でSC!)</div>
+              </div>
+              <div id="lastEventLog" class="last-event-log">READY — Space でメダル投入</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: 2.5D Pusher & Physical Lottery Canvas -->
+      <section class="cabinet-panel stage-panel" aria-label="プッシャーテーブル＆抽選機">
+        <div id="canvasContainer" class="canvas-container">
+          <canvas id="cabinetCanvas" width="680" height="500"></canvas>
+          <div id="stageCutin" class="stage-cutin hidden" aria-live="polite"></div>
+          <div id="lotteryPrompt" class="lottery-prompt hidden">
+            <span id="lotteryPromptTitle" class="lp-title">STATION CHALLENGE</span>
+            <span id="lotteryPromptSub" class="lp-sub">Space / ボタン でボール発射！</span>
+          </div>
+          <button id="launchCenterBtn" type="button" class="launch-center-btn hidden">
+            🎯 ボール発射 (Space)
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Control Bar -->
+    <footer class="control-bar" aria-label="操作パネル">
+      <div class="aim-controls">
+        <button id="aimLeftBtn" type="button" class="ctrl-btn aim-btn" title="左を狙う (← / A)">
+          ◀ 左狙い
+        </button>
+        <div class="aim-indicator" aria-label="現在の狙い方向">
+          <span id="aimDotLeft" class="aim-dot"></span>
+          <span id="aimDotCenter" class="aim-dot active"></span>
+          <span id="aimDotRight" class="aim-dot"></span>
+        </div>
+        <button id="aimRightBtn" type="button" class="ctrl-btn aim-btn" title="右を狙う (→ / D)">
+          右狙い ▶
+        </button>
+      </div>
+
+      <button id="dropBtn" type="button" class="ctrl-btn drop-btn" title="メダル投入 / ボール発射 (Space)">
+        <span id="dropBtnMain" class="drop-btn-main">● メダル投入</span>
+        <span id="dropBtnSub" class="drop-btn-sub">長押し連射 (Space)</span>
+      </button>
+
+      <div class="mode-controls">
+        <button id="wideBtn" type="button" class="ctrl-btn toggle-btn" title="1枚 / 3枚ワイド切替 (↑ / B)">
+          <span id="wideBtnText">1枚投入</span>
+          <small>↑ / B</small>
+        </button>
+        <button id="autoBtnFooter" type="button" class="ctrl-btn toggle-btn" title="AUTO 切替 (Z)">
+          <span id="autoBtnFooterText">AUTO OFF</span>
+          <small>Z</small>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Rules & Payout Guide Modal -->
+  <div id="rulesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="rulesTitle">♛ TRINITY FORTUNE ルール＆配当ガイド</h2>
+        <button id="closeRulesBtn" type="button" class="modal-close-btn" aria-label="閉じる">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="rules-grid">
+          <div class="rules-block">
+            <h3>🎮 基本操作（キーボード対応）</h3>
+            <ul>
+              <li><kbd>Space</kbd> / <kbd>Enter</kbd>：メダル投入（長押しで連射）／ 抽選ボール発射</li>
+              <li><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd>：狙い方向を左・中央・右に切替</li>
+              <li><kbd>↑</kbd> / <kbd>B</kbd>：1枚単発 ↔ 3枚ワイド同時投入</li>
+              <li><kbd>Z</kbd>：AUTO PLAY（自動でチェッカー・オーブを狙って投入）</li>
+              <li><kbd>R</kbd>：残高20枚未満時の無料補給（+200枚）</li>
+              <li><kbd>M</kbd>：サウンド ON/OFF　／　<kbd>H</kbd>・<kbd>Esc</kbd>：この画面を開閉</li>
+            </ul>
+          </div>
+          <div class="rules-block">
+            <h3>🎰 スロット図柄＆恩恵</h3>
+            <ul>
+              <li><strong>2・4・6（青偶数）</strong>：15 × StockLv 倍率 枚払い出し（再抽選昇格あり）</li>
+              <li><strong>1・3・5（赤奇数）</strong>：20 × StockLv 倍率 ＋ <strong>SUPER MODE（確変）</strong></li>
+              <li><strong>🔮 ORB</strong>：大型オーブ1個払い出し ＋ 10枚</li>
+              <li><strong>💎 CRYSTAL</strong>：クリスタル複数払い出し ＋ ピザ1マス育成</li>
+              <li><strong>🎯 DIRECT</strong>：即座に <strong>STATION CHALLENGE</strong> 突入</li>
+              <li><strong>777（赤7）</strong>：100枚 ＋ <strong>LEGEND MODE（80%継続連チャン）</strong></li>
+            </ul>
+          </div>
+          <div class="rules-block rules-full">
+            <h3>🏆 3大ジャックポットチャンス</h3>
+            <div class="jp-rules-row">
+              <div class="jp-rule-pill crimson">
+                <strong>🔥 CRIMSON JPC</strong>
+                <span>4色クルーンにボールを連続投入し、最初に3球入った色の配当を獲得。赤（JP）が3球で 1000+ 枚！</span>
+              </div>
+              <div class="jp-rule-pill aqua">
+                <strong>💧 AQUA JPC</strong>
+                <span>1stクルーンで倍率（×1 / ×2 / ×3）を決定し、2ndの12穴大型ルーレットへ挑戦！最大 3600+ 枚！</span>
+              </div>
+              <div class="jp-rule-pill fortune">
+                <strong>🌟 FORTUNE JPC</strong>
+                <span>グレード抽選付きの3×3ビンゴに4球で挑戦。重複番号は +30＆救済バウンス。3ライン以上で 1500+ 枚！</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="rules-note">
+          ※ オーブが手前エッジから落ちると STATION CHALLENGE が始まり、入賞色のピザマスで JPC が抽選されます。通常マス（30 / 50 WIN）に入るとそのマスが入賞色の JPC マスに成長します。<br />
+          ※ 現在はバックエンドなしの静的バージョンです。最高記録・プログレッシブJP・ピザ育成状態・獲得JPバッジはブラウザに自動保存されます。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Jackpot Celebration Overlay -->
+  <div id="jpOverlay" class="jp-overlay hidden" aria-live="assertive">
+    <div class="jp-confetti" id="jpConfetti" aria-hidden="true"></div>
+    <div id="jpWinCard" class="jp-win-card">
+      <div id="jpWinKind" class="jp-win-kind">🔥 CRIMSON JACKPOT!!</div>
+      <div id="jpWinSub" class="jp-win-sub">CONGRATULATIONS!</div>
+      <div id="jpWinAmount" class="jp-win-amount">0</div>
+      <div class="jp-win-unit">MEDALS</div>
+      <button id="jpCloseBtn" type="button" class="jp-close-btn">ファウンテンを受け取る (Space)</button>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
